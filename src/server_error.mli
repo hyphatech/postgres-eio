@@ -1,4 +1,7 @@
-(** A server error: every field of its ErrorResponse (protocol 54.8). *)
+(** A server error: every field of its ErrorResponse (protocol 54.8).
+
+    Its page, with its examples:
+    [$(opam var postgres-eio:doc)/pages/guide/errors.md]. *)
 
 type t
 

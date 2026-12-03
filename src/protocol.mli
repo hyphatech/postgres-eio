@@ -1,5 +1,8 @@
 (** Protocol 3.0 and 3.2 messages, without IO.
 
+    Its documents, a page for each part:
+    [$(opam var postgres-eio:doc)/llms.txt].
+
     {!encode} turns a frontend message into bytes. A {!type-reader} takes
     backend bytes split anywhere and yields messages. Errors name the section of
     chapter 54 of the Postgres 18 docs that was violated. *)

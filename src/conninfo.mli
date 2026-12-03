@@ -1,6 +1,9 @@
 (** Connection strings, in both libpq forms: a [postgres://] or [postgresql://]
     URL, or keyword/value ([host=db user=app password='a b']).
 
+    Its page, with its examples:
+    [$(opam var postgres-eio:doc)/pages/guide/connection-strings.md].
+
     Supported keys: [host], [hostaddr], [port], [user], [password], [dbname],
     [sslmode], [sslrootcert], [sslcert], [sslkey], [sslnegotiation],
     [channel_binding], [require_auth], [connect_timeout], [application_name],

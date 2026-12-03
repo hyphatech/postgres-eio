@@ -316,7 +316,7 @@ let create ~sw ~net ~mono_clock:clock ?parameters ?timeout ?statement_cache
           housekeeping t ~every;
           `Stop_daemon);
       t)
-    (go (max 1 size) [])
+    (go (Int.max 1 size) [])
 
 let stats (t : t) =
   {

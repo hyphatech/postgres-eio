@@ -481,7 +481,7 @@ let feed r cs =
   if len > 0 then begin
     let held = r.stop - r.start in
     if r.stop + len > Bytes.length r.data then begin
-      let room = max (Bytes.length r.data) 1 in
+      let room = Int.max (Bytes.length r.data) 1 in
       let rec size n = if n >= held + len then n else size (n * 2) in
       let target = size room in
       let data =

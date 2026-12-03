@@ -381,7 +381,14 @@ let tls_config (c : C.t) =
         Result.map
           (fun cas ->
             X509.Authenticator.chain_of_trust
-              ~time:(fun () -> Some (Ptime_clock.now ()))
+              ~time:(fun () ->
+                Some
+                  ((Ptime_clock.now
+                   [@litany.allow
+                     "restricted-dependency: a certificate is valid at an \
+                      instant of the system's clock, and connect is given a \
+                      monotonic clock alone"])
+                     ()))
               cas)
           (X509.Certificate.decode_pem_multiple (read_file "sslrootcert" file))
   in
@@ -852,8 +859,9 @@ let open_socket t address =
   | `Tcp _ when t.conninfo.keepalives -> (
       try keep_alive socket
       with ex ->
+        let backtrace = Printexc.get_raw_backtrace () in
         close_quietly socket;
-        raise ex)
+        Printexc.raise_with_backtrace ex backtrace)
   | `Tcp _ | `Unix _ -> ());
   socket
 
@@ -941,8 +949,9 @@ let attempt t endpoint address ~tls =
   with
   | link -> link
   | exception ex ->
+      let backtrace = Printexc.get_raw_backtrace () in
       close_quietly socket;
-      raise ex
+      Printexc.raise_with_backtrace ex backtrace
 
 let connect_address t (endpoint : C.endpoint) address =
   match endpoint.ssl_mode with
@@ -1475,22 +1484,23 @@ let as_bound described (results : P.format array) =
 (* 54.2.3: always read to ReadyForQuery; after an error the server skips
    to the Sync. *)
 let read_statement t link use ~results ~columns ~init ~row =
+  let describe m described =
+    match use with
+    | First (_, s) -> s.prepared <- Described described
+    | Unnamed -> columns described
+    | Again _ ->
+        out_of_turn "54.2.3 Extended Query" m
+          "for a statement described already"
+  in
   let rec loop acc tag failed parsed =
     match message t link with
     | P.Parse_complete -> loop acc tag failed true
     | P.Parameter_description _ -> loop acc tag failed parsed
-    | (P.Row_description _ | P.No_data) as m ->
-        let described =
-          match m with
-          | P.Row_description fields -> columns_of fields
-          | _ -> [||]
-        in
-        (match use with
-        | First (_, s) -> s.prepared <- Described described
-        | Unnamed -> columns described
-        | Again _ ->
-            out_of_turn "54.2.3 Extended Query" m
-              "for a statement described already");
+    | P.Row_description fields as m ->
+        describe m (columns_of fields);
+        loop acc tag failed parsed
+    | P.No_data as m ->
+        describe m [||];
         loop acc tag failed parsed
     | P.Bind_complete as m ->
         (match use with
@@ -1634,22 +1644,22 @@ let execute t sql ~params =
 
 (* One Sync for all rows: a single implicit transaction. *)
 let read_many t link use =
+  let describe m described =
+    match use with
+    | First (_, s) -> s.prepared <- Described described
+    | Unnamed | Again _ ->
+        out_of_turn "54.2.3 Extended Query" m "for a statement not described"
+  in
   let rec loop tags failed parsed =
     match message t link with
     | P.Parse_complete -> loop tags failed true
     | P.Parameter_description _ | P.Bind_complete | P.Data_row _ ->
         loop tags failed parsed
-    | (P.Row_description _ | P.No_data) as m ->
-        let described =
-          match m with
-          | P.Row_description fields -> columns_of fields
-          | _ -> [||]
-        in
-        (match use with
-        | First (_, s) -> s.prepared <- Described described
-        | Unnamed | Again _ ->
-            out_of_turn "54.2.3 Extended Query" m
-              "for a statement not described");
+    | P.Row_description fields as m ->
+        describe m (columns_of fields);
+        loop tags failed parsed
+    | P.No_data as m ->
+        describe m [||];
         loop tags failed parsed
     | P.Command_complete s ->
         let tag = Tag.of_string s in

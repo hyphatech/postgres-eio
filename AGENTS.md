@@ -12,7 +12,7 @@ change updates the page that describes it, not the README.
 ```sh
 make setup   # once: the switch hypha-postgres-eio, all dependencies
 make test    # starts the test Postgres in Podman, runs every test
-make lint    # formatting, odoc, and the release build
+make lint    # formatting, odoc, the release build, and Hypha's rules by litany
 make fmt     # format in place
 make docs    # the documentation site into _build/docs, as Pages publishes it
 make docs-serve  # the built site, served on DOCS_PORT, search included
@@ -122,3 +122,14 @@ Each rule comes with why it exists and the test that catches a break.
   connection. A server error does not, since the server marks where its
   reply ends. Test: `54.2.3 a server's error keeps the connection`,
   `54.2.6 a producer that raises is a CopyFail`.
+- **The driver reads the system's clock in one place: to verify a
+  certificate against `sslrootcert`**, in `tls_config` of
+  `src/connection.ml`, as `Ca_certs.authenticator` does for the system's
+  authorities. Why: a certificate is valid at an instant, and `connect` is
+  given a monotonic clock alone. Symptom: `make lint`'s litany reports
+  `restricted-dependency` for a clock anywhere else, which that one use is
+  allowed with its reason beside it.
+- **The `litany` file holds all of Hypha's, and adds nothing of
+  postgres-eio's.** Why: one set of rules holds every repository, and an
+  exception is read with its reason. Symptom: a rule dropped from `select`
+  or `extend`, or a `per-path` or a `[@litany.allow]` with no reason.

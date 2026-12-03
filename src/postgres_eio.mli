@@ -1,5 +1,8 @@
 (** A Postgres driver for Eio.
 
+    Its documents, a page for each part:
+    [$(opam var postgres-eio:doc)/llms.txt].
+
     Protocol 3.0 and 3.2 over TCP, a Unix socket or TLS, with multi-host
     failover. Sign-in by SCRAM-SHA-256 (with channel binding when offered), MD5,
     client certificate, trust, or cleartext inside TLS only.

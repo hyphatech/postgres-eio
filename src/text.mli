@@ -1,6 +1,9 @@
 (** Text encodings of scalars. Parameters are always sent as text; results are
     text unless binary was requested ({!Value} reads either). Decoders return
-    [None] on malformed input. *)
+    [None] on malformed input.
+
+    Its documents, a page for each part:
+    [$(opam var postgres-eio:doc)/llms.txt]. *)
 
 val int : int -> string
 (** In decimal. *)

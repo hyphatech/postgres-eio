@@ -298,7 +298,7 @@ let a_grown_reader_shrinks_once_empty () =
   grown r;
   Alcotest.(check int) "nothing held" 0 (P.buffered r);
   let held = live_bytes () - before in
-  ignore (Sys.opaque_identity r);
+  ignore (Sys.opaque_identity r : P.reader);
   if held >= 65536 then
     Alcotest.failf
       "the empty reader still holds %d bytes more than it began with" held
@@ -1810,7 +1810,7 @@ let a_fake_server env sw ~answer =
           let buf = Cstruct.create 1024 in
 
           let n = Eio.Flow.single_read flow buf in
-          ignore n;
+          ignore (n : int);
           Option.iter (fun a -> Eio.Flow.copy_string a flow) answer;
           (try
              while true do
@@ -1960,7 +1960,9 @@ let a_cancel_over_tls () =
 (* Until the backend has gone, so its final message has been sent. *)
 let terminate env sw pid =
   let admin = connect env sw (plain ()) in
-  ignore (rows admin "select pg_terminate_backend($1::int, 5000)" [ Some pid ]);
+  ignore
+    (rows admin "select pg_terminate_backend($1::int, 5000)" [ Some pid ]
+      : string option list list);
   Pg.close admin
 
 (* A terminated backend is reported, and reset restores the startup
@@ -2070,7 +2072,8 @@ let a_connection_left_open_lets_its_switch_finish () =
   with_eio @@ fun env _ ->
   Eio.Time.Timeout.run_exn
     (Eio.Time.Timeout.v (Eio.Stdenv.mono_clock env) Mtime.Span.(5 * s))
-    (fun () -> Eio.Switch.run (fun sw -> ignore (connect env sw (plain ()))))
+    (fun () ->
+      Eio.Switch.run (fun sw -> ignore (connect env sw (plain ()) : Pg.t)))
 
 (* A caller's cancellation propagates as is, never as [Timeout]. *)
 let a_cancellation_from_outside_is_not_a_timeout () =
@@ -2114,7 +2117,9 @@ let still_running env sw pid ~within =
     end
   in
   let answer = wait () in
-  ignore (rows admin "select pg_terminate_backend($1::int, 5000)" [ Some pid ]);
+  ignore
+    (rows admin "select pg_terminate_backend($1::int, 5000)" [ Some pid ]
+      : string option list list);
   Pg.close admin;
   answer
 
@@ -2139,7 +2144,10 @@ let a_cancelled_exchange_is_cancelled_at_the_server () =
   let t = connect env sw (plain ()) in
   let pid = one t "select pg_backend_pid()::text" [] in
   Eio.Fiber.first
-    (fun () -> ignore (Pg.execute t "select pg_sleep(60)" ~params:[]))
+    (fun () ->
+      ignore
+        (Pg.execute t "select pg_sleep(60)" ~params:[]
+          : (Pg.Tag.t, Pg.error) result))
     (fun () ->
       Eio.Time.Mono.sleep_span (Eio.Stdenv.mono_clock env) Mtime.Span.(200 * ms));
   Alcotest.(check bool) "closed" true (Pg.closed t);
@@ -2232,7 +2240,7 @@ let transaction_status () =
   in
   script t "begin";
   Alcotest.(check string) "54.7 ReadyForQuery T" "in" (status ());
-  ignore (Pg.execute t "select 1/0" ~params:[]);
+  ignore (Pg.execute t "select 1/0" ~params:[] : (Pg.Tag.t, Pg.error) result);
   Alcotest.(check string) "54.7 ReadyForQuery E" "failed" (status ());
   (match Pg.execute t "commit" ~params:[] with
   | Ok tag ->
@@ -2547,7 +2555,10 @@ let a_cancelled_copy_closes () =
         [| Some "1" |])
   in
   Eio.Fiber.first
-    (fun () -> ignore (Pg.copy_in_rows t ~table:"c" ~columns:[ "n" ] forever))
+    (fun () ->
+      ignore
+        (Pg.copy_in_rows t ~table:"c" ~columns:[ "n" ] forever
+          : (Pg.Tag.t, Pg.error) result))
     (fun () ->
       Eio.Time.Mono.sleep_span (Eio.Stdenv.mono_clock env) Mtime.Span.(200 * ms));
   Alcotest.(check bool) "closed" true (Pg.closed t);
@@ -2656,7 +2667,8 @@ let a_fake_postgres env sw ?(ssl = "N") ?(before = "") ?(reported = [])
                              (String.sub body 0 (String.length body - 1)));
                         until_terminate ()
                     | _ ->
-                        ignore (Eio.Buf_read.take (take_int32 () - 4) r);
+                        ignore
+                          (Eio.Buf_read.take (take_int32 () - 4) r : string);
                         until_terminate ()
                     | exception (End_of_file | Eio.Io _) ->
                         on_end ~terminated:false
@@ -2736,7 +2748,7 @@ let a_scram_server ?(iterations = 4096) env sw ~after_proof =
           in
           let write s = Eio.Flow.copy_string s flow in
           let message () =
-            ignore (Eio.Buf_read.any_char r);
+            ignore (Eio.Buf_read.any_char r : char);
             Eio.Buf_read.take (take_int32 () - 4) r
           in
           let rec startup () =
@@ -2762,14 +2774,14 @@ let a_scram_server ?(iterations = 4096) env sw ~after_proof =
               (msg 'R'
                  (int32 11 ^ "r=" ^ client_nonce
                  ^ Printf.sprintf "server,s=c2FsdA==,i=%d" iterations));
-            ignore (message ());
+            ignore (message () : string);
             write
               (after_proof
               ^ msg 'R' (int32 0)
               ^ msg 'K' (int32 1 ^ "keys")
               ^ msg 'Z' "I");
             while true do
-              ignore (message ())
+              ignore (message () : string)
             done
           with End_of_file | Eio.Io _ -> ()));
   port
@@ -2982,7 +2994,10 @@ let a_cancel_request_left_unanswered_is_given_up () =
   let t = connect env sw (fake port) in
   Pg.set_timeout t ~timeout:None;
   Eio.Fiber.first
-    (fun () -> ignore (Pg.execute t "select pg_sleep(60)" ~params:[]))
+    (fun () ->
+      ignore
+        (Pg.execute t "select pg_sleep(60)" ~params:[]
+          : (Pg.Tag.t, Pg.error) result))
     (fun () -> Eio.Time.Mono.sleep_span clock Mtime.Span.(200 * ms));
   Alcotest.(check bool) "closed" true (Pg.closed t);
   Alcotest.(check bool) "and returned before the server let go" false !let_go
@@ -3094,7 +3109,9 @@ let text_is_utf8_in_any_database () =
   in_a_database env sw ~name:"pgeio_latin1" ~encoding:"LATIN1" @@ fun c ->
   let t = connect env sw c in
   script t "create temp table e (s text)";
-  ignore (ok_pg (Pg.execute t "insert into e values ($1)" ~params:[ Some "é" ]));
+  ignore
+    (ok_pg (Pg.execute t "insert into e values ($1)" ~params:[ Some "é" ])
+      : Pg.Tag.t);
   Alcotest.(check string)
     "one character" "1"
     (one t "select length(s)::text from e" []);
@@ -3702,7 +3719,7 @@ let the_cache_is_sized_or_off () =
   with_eio @@ fun env sw ->
   let t = connect_cached ~statement_cache:2 env sw (plain ()) in
   List.iter
-    (fun n -> ignore (value t (Printf.sprintf "select %d" n) []))
+    (fun n -> ignore (value t (Printf.sprintf "select %d" n) [] : string))
     [ 1; 2; 3; 4; 5 ];
   Alcotest.(check int) "54.2.3 the least recently used are closed" 2 (ours t);
   Alcotest.(check int) "its size, as made" 2 (Pg.statement_cache t);
@@ -3765,8 +3782,8 @@ let the_columns_before_any_row () =
           (Pg.query t "select 1 as one, 'x'::text as two where $1" ~columns
              ~params:[ Some "false" ] ~init:0 ~row:(fun n _ -> n + 1))
       in
-      ignore (run ());
-      ignore (run ());
+      ignore (run () : int * Pg.Tag.t);
+      ignore (run () : int * Pg.Tag.t);
       Alcotest.(check (list (list string)))
         (Printf.sprintf "54.2.3 told twice, with no rows (cache %d)"
            statement_cache)
@@ -3780,7 +3797,8 @@ let the_columns_before_any_row () =
                 told := true;
                 Alcotest.(check int) "none" 0 (Array.length cs))
               ~init:()
-              ~row:(fun () _ -> ())));
+              ~row:(fun () _ -> ()))
+          : unit * Pg.Tag.t);
       Alcotest.(check bool) "and told for a statement with no result" true !told;
       Pg.close t)
     [ 256; 0 ]
@@ -3988,7 +4006,7 @@ let a_server_that_answers_big env sw ~size =
             Int32.to_int (String.get_int32_be (Eio.Buf_read.take 4 r) 0)
           in
           let write s = Eio.Flow.copy_string s flow in
-          ignore (Eio.Buf_read.take (take_int32 () - 4) r);
+          ignore (Eio.Buf_read.take (take_int32 () - 4) r : string);
           write (msg 'R' (int32 0) ^ msg 'Z' "I");
           let rec statements ~parsed ~copy =
             let kind = Eio.Buf_read.any_char r in
@@ -4010,7 +4028,7 @@ let a_server_that_answers_big env sw ~size =
             | _ -> statements ~parsed ~copy
           and copying n =
             let kind = Eio.Buf_read.any_char r in
-            ignore (Eio.Buf_read.take (take_int32 () - 4) r);
+            ignore (Eio.Buf_read.take (take_int32 () - 4) r : string);
             match kind with
             | 'd' ->
                 write notice;
@@ -4019,7 +4037,7 @@ let a_server_that_answers_big env sw ~size =
             | _ -> copying n
           and copied n =
             let kind = Eio.Buf_read.any_char r in
-            ignore (Eio.Buf_read.take (take_int32 () - 4) r);
+            ignore (Eio.Buf_read.take (take_int32 () - 4) r : string);
             match kind with
             | 'S' ->
                 write (msg 'C' (cstr (Printf.sprintf "COPY %d" n)) ^ msg 'Z' "I");
@@ -4335,7 +4353,7 @@ let binary_needs_the_statement_cache () =
          ~init:0
          ~row:(fun _ cells -> Array.length cells))
   in
-  ignore (ok_pg (width ()));
+  ignore (ok_pg (width ()) : int);
   script t "alter table w add column b int; insert into w values (1, 2)";
   Alcotest.(check int) "parsed again, and bound again" 2 (ok_pg (width ()));
   Pg.close t
@@ -4429,8 +4447,12 @@ let no_secret_in_the_log () =
                    (as_role (base ()) "pgeio_scram" (Some "pw-SECRET-1"))
                    [ ("sslmode", mode) ])
             in
-            ignore (rows t "select $1::text" [ Some "token-SECRET-2" ]);
-            ignore (Pg.execute t "select $1::int" ~params:[ Some "SECRET-3" ]);
+            ignore
+              (rows t "select $1::text" [ Some "token-SECRET-2" ]
+                : string option list list);
+            ignore
+              (Pg.execute t "select $1::int" ~params:[ Some "SECRET-3" ]
+                : (Pg.Tag.t, Pg.error) result);
             Pg.close t)
           [ "disable"; "require" ])
   in
@@ -4643,7 +4665,7 @@ let drain_and_flush () =
   let t = connect_cached env sw (plain ()) in
   let q sql = Pg.Pipeline.query t sql ~params:[] ~init:[] ~row:one_value in
   let failed = q "select 1/0" in
-  ignore (q "begin");
+  ignore (q "begin" : (string list * Pg.Tag.t) Pg.Pipeline.answer);
   Alcotest.(check bool)
     "not read yet" true
     (match Pg.status t with Pg.Idle -> true | _ -> false);
@@ -4727,7 +4749,8 @@ let any_rows_through_copy () =
   ignore
     (ok_pg
        (Pg.copy_in_rows t ~table:"r" ~columns:[ "n"; "s" ]
-          (List.to_seq (List.map Array.of_list sent))));
+          (List.to_seq (List.map Array.of_list sent)))
+      : Pg.Tag.t);
   let back, _ =
     ok_pg
       (Pg.copy_out_rows t ~select:"select n, s from r order by n" ~init:[]
@@ -5091,7 +5114,8 @@ let a_statement_not_yet_sent_is_never_sent () =
         Pg.Pool.use p (fun t ->
             ignore
               (Pg.Pipeline.execute t "insert into pgeio_unsent values (1)"
-                 ~params:[]);
+                 ~params:[]
+                : Pg.Tag.t Pg.Pipeline.answer);
             Eio.Promise.resolve queue ();
             Eio.Time.Mono.sleep_span clock Mtime.Span.(5 * s))
       with
@@ -5122,7 +5146,8 @@ let a_transaction_left_open_is_rolled_back () =
         "and nothing kept" "0"
         (one t "select count(*) from pgeio_open" []);
       script t "begin";
-      ignore (Pg.execute t "select 1/0" ~params:[]));
+      ignore
+        (Pg.execute t "select 1/0" ~params:[] : (Pg.Tag.t, Pg.error) result));
   borrow p (fun t ->
       Alcotest.(check bool)
         "an aborted one too" true
@@ -5140,7 +5165,9 @@ let a_pipeline_left_unread () =
         "create table if not exists pgeio_unread (n int); truncate pgeio_unread");
   borrow p (fun t ->
       List.iter
-        (fun sql -> ignore (Pg.Pipeline.execute t sql ~params:[]))
+        (fun sql ->
+          ignore
+            (Pg.Pipeline.execute t sql ~params:[] : Pg.Tag.t Pg.Pipeline.answer))
         [ "begin"; "insert into pgeio_unread values (1)" ]);
   borrow p (fun t ->
       Alcotest.(check bool)
@@ -5164,7 +5191,8 @@ let a_row_function_that_raises_while_drained () =
      Pg.Pool.use p (fun t ->
          ignore
            (Pg.Pipeline.query t "select 1" ~params:[] ~init:() ~row:(fun () _ ->
-                raise Row_bug)))
+                raise Row_bug)
+             : (unit * Pg.Tag.t) Pg.Pipeline.answer))
    with
   | exception Row_bug -> ()
   | exception ex -> Alcotest.failf "raised %s" (Printexc.to_string ex)
@@ -5299,7 +5327,7 @@ let a_dead_idle_connection_is_checked () =
     "made anew by the check" true
     ((Pg.Pool.stats p).replaced >= 1);
   for _ = 1 to 4 do
-    ignore (borrow p backend)
+    ignore (borrow p backend : string)
   done;
   Pg.Pool.close p
 
@@ -5376,7 +5404,7 @@ let closing_a_pool_waits_for_its_borrows () =
       borrow p (fun t ->
           Eio.Time.Mono.sleep_span clock Mtime.Span.(300 * ms);
           during := Pg.closed t;
-          ignore (one t "select 1" [])))
+          ignore (one t "select 1" [] : string)))
     (fun () ->
       Eio.Time.Mono.sleep_span clock Mtime.Span.(100 * ms);
       Pg.Pool.close p);
@@ -5746,7 +5774,8 @@ let a_reset_that_fails_says_why () =
         script admin "alter role pgeio_reset password 'after'";
         Pg.close admin;
         terminate env sw pid;
-        borrow p (fun t -> ignore (Pg.script t "select 1"));
+        borrow p (fun t ->
+            ignore (Pg.script t "select 1" : (unit, Pg.error) result));
         borrow p (fun t ->
             Alcotest.(check bool)
               "its statement answers that its connection is closed" true

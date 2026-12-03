@@ -60,14 +60,15 @@ let () =
 
 ## With an agent
 
-postgres-eio installs its documentation at `$(opam var postgres-eio:doc)`:
-each page of the site as Markdown, and `llms.txt`, which lists them. Your
-agent reads it when told to, in a line in your project's `AGENTS.md`:
+Every package of postgres-eio installs its documentation for an agent with
+it, at `$(opam var <package>:doc)`: `llms.txt`, and every page in Markdown.
+An agent reads it when your project's `AGENTS.md` tells it to:
 
 ```md
-Before writing code with postgres-eio, read `$(opam var postgres-eio:doc)/llms.txt` and
-the pages it lists for the parts you need, and use those parts rather than
-writing your own.
+Before working with postgres-eio, read `llms.txt` in `$(opam var
+<package>:doc)`, for any postgres-eio package the project installs, then the
+pages it lists for the parts you need, and use those parts rather than writing
+your own.
 ```
 
 ## Contributing
