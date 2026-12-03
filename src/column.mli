@@ -1,4 +1,7 @@
-(** A column of a result, as the server describes it before the first row. *)
+(** A column of a result, as the server describes it before the first row.
+
+    Its documents, a page for each part:
+    [$(opam var postgres-eio:doc)/llms.txt]. *)
 
 type format =
   | Text  (** the type's text form, as [psql] prints it *)

@@ -17,6 +17,7 @@ help: ## list targets
 setup: ## create the switch and install dependencies
 	@podman compose version >/dev/null 2>&1 || echo "The tests need podman compose."
 	@opam switch list --short | grep -qx $(SWITCH) || opam switch create $(SWITCH) --empty -y
+	opam repo add open-opam https://github.com/open-opam/opam-repository.git --switch=$(SWITCH) --rank=1
 	opam install . --switch=$(SWITCH) --deps-only --with-test --with-dev-setup -y
 
 build: ## build everything
@@ -25,10 +26,12 @@ build: ## build everything
 test: db ## run the tests
 	POSTGRES_EIO_TEST_PG=$(PG_TEST_URL) $(OPAM) dune test --force
 
-# Release is the profile opam installs with.
-lint: ## check formatting, docs and the release build
+# Release is the profile opam installs with. litany holds the code to
+# Hypha's rules, as the litany file selects them.
+lint: ## check formatting, docs, the release build and Hypha's rules
 	$(OPAM) dune build @all @fmt @doc
 	$(OPAM) dune build --profile release @all
+	$(OPAM) litany check
 
 fmt: ## format the code
 	$(OPAM) dune fmt

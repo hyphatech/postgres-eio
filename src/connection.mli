@@ -1,5 +1,8 @@
 (** A connection to Postgres.
 
+    Its documents, a page for each part:
+    [$(opam var postgres-eio:doc)/llms.txt].
+
     Use a connection from one fiber at a time: there is no locking. That fiber
     may be on any domain, not only the one that made the connection. Only
     {!cancel} may be called from another fiber.

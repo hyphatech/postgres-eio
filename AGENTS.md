@@ -12,7 +12,7 @@ change updates the page that describes it, not the README.
 ```sh
 make setup   # once: the switch hypha-postgres-eio, all dependencies
 make test    # starts the test Postgres in Podman, runs every test
-make lint    # formatting, odoc, and the release build
+make lint    # formatting, odoc, the release build, and Hypha's rules by litany
 make fmt     # format in place
 make docs    # the documentation site into _build/docs, as Pages publishes it
 make docs-serve  # the built site, served on DOCS_PORT, search included
@@ -73,7 +73,6 @@ Each rule comes with why it exists and the test that catches a break.
   release installs, offline, and a page it reads must be the release's.
   Test: the docs workflow builds the pages on every pull request and fails
   if `agents/` then differs.
-
 - **Every protocol requirement the driver meets has a test case named by
   its section** of chapter 54 of the Postgres 18 docs (e.g. `54.2.4 ...`).
   Backend messages are read whole, a byte at a time, and at generated
@@ -113,12 +112,18 @@ Each rule comes with why it exists and the test that catches a break.
   `handshake` sources are the application's to cap. Test: `no secret in
   the log`, `a bad escape in a password is not quoted`, `a delimiter in a
   password is not quoted`.
-- **The driver's own failures are values; only the caller's exceptions
-  pass through.** Failures inside an exchange raise `Fail` internally and
-  are caught where the exchange began. An exception from a caller's
-  callback (a row function, a COPY source) and Eio's cancellation propagate
-  as they came. A failure that leaves the stream out of step (timeout,
-  broken socket, malformed bytes, a raise from a row function) closes the
-  connection. A server error does not, since the server marks where its
-  reply ends. Test: `54.2.3 a server's error keeps the connection`,
-  `54.2.6 a producer that raises is a CopyFail`.
+- **A failure that leaves the stream out of step closes the connection; a
+  server error does not**, since the server marks where its reply ends. Out
+  of step is a timeout, a broken socket, malformed bytes or a raise from a
+  row function. A failure inside an exchange raises `Fail` internally and
+  is caught where the exchange began; an exception from a caller's callback
+  (a row function, a COPY source) propagates as it came. Test: `54.2.3 a
+  server's error keeps the connection`, `54.2.6 a producer that raises is
+  a CopyFail`.
+- **The driver reads the system's clock in one place: to verify a
+  certificate against `sslrootcert`**, in `tls_config` of
+  `src/connection.ml`, as `Ca_certs.authenticator` does for the system's
+  authorities. Why: a certificate is valid at an instant, and `connect` is
+  given a monotonic clock alone. Symptom: `make lint`'s litany reports
+  `restricted-dependency` for a clock anywhere else, which that one use is
+  allowed with its reason beside it.

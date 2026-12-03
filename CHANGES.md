@@ -1,5 +1,13 @@
 # Changes
 
+## 0.5.4 (2026-12-03)
+
+- A connection that fails while it is being opened keeps the backtrace of
+  the exception its socket is closed on, where closing could overwrite it.
+- Every package installs the documentation for agents, `llms.txt` and every
+  page, in `$(opam var <package>:doc)`, and every interface it installs
+  names its page there, or `llms.txt`. The README's *With an agent* says so.
+
 ## 0.5.3 (2026-11-22)
 
 - postgres-eio installs its documentation for agents: each page of the

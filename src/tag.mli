@@ -1,4 +1,7 @@
-(** A statement's command tag, parsed. *)
+(** A statement's command tag, parsed.
+
+    Its documents, a page for each part:
+    [$(opam var postgres-eio:doc)/llms.txt]. *)
 
 type t
 

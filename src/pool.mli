@@ -1,5 +1,8 @@
 (** A fixed-size connection pool.
 
+    Its page, with its examples:
+    [$(opam var postgres-eio:doc)/pages/guide/pool.md].
+
     All connections are made by {!create}, so a refused connection fails at
     startup rather than in the middle of a request. One pool serves borrowers on
     every domain.

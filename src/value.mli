@@ -1,5 +1,8 @@
 (** Cell decoders that give the same value for text and binary results.
 
+    Its documents, a page for each part:
+    [$(opam var postgres-eio:doc)/llms.txt].
+
     Each returns [None] for a cell of another type or an unreadable form, in
     text as in binary. Binary forms are Postgres's send functions, unchanged
     since Postgres 10 for these types.

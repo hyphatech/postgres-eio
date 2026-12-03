@@ -1,6 +1,9 @@
 (** SCRAM-SHA-256 and MD5 sign-in, without IO or randomness: the caller supplies
     the nonce. Nothing is logged, and no error contains a password, proof or
-    message bytes. *)
+    message bytes.
+
+    Its documents, a page for each part:
+    [$(opam var postgres-eio:doc)/llms.txt]. *)
 
 val md5 : user:string -> password:string -> salt:string -> string
 (** The AuthenticationMD5Password response:

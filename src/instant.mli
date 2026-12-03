@@ -1,5 +1,8 @@
 (** Between the driver's own arithmetic, in microseconds and days since
-    1970-01-01, and Ptime's types, which its interface speaks. *)
+    1970-01-01, and Ptime's types, which its interface speaks.
+
+    Its documents, a page for each part:
+    [$(opam var postgres-eio:doc)/llms.txt]. *)
 
 val of_us : int -> Ptime.t option
 (** Microseconds since the epoch; [None] outside Ptime's years 0 to 9999. *)

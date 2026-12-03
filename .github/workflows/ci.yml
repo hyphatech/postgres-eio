@@ -18,6 +18,10 @@ jobs:
       - uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: ${{ matrix.ocaml }}
+          # litany, which make lint runs, is open-opam's.
+          opam-repositories: |
+            open-opam: https://github.com/open-opam/opam-repository.git
+            default: https://opam.ocaml.org
       - run: opam install . --deps-only --with-test --with-dev-setup -y
       # Use setup-ocaml's switch instead of the Makefile's.
       - run: make lint OPAM="opam exec --"
