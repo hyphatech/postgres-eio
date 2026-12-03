@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.5.4 (2026-12-03)
 
 - A connection that fails while it is being opened keeps the backtrace of
   the exception its socket is closed on, where closing could overwrite it.
