@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.5.5 (2026-12-03)
 
 - A statement given up on, by a timeout, a cancellation or a raise from the
   caller's callback, is cancelled at the server before the connection's
