@@ -3002,6 +3002,78 @@ let a_cancel_request_left_unanswered_is_given_up () =
   Alcotest.(check bool) "closed" true (Pg.closed t);
   Alcotest.(check bool) "and returned before the server let go" false !let_go
 
+(* The cancel for a statement given up on reaches the server while the
+   session it names is still open: a pooling proxy can drop a cancel that
+   arrives after the client has disconnected. The fake notes, as the
+   CancelRequest arrives, whether the session has already ended. *)
+let a_cancel_is_sent_before_the_connection_closes () =
+  with_eio @@ fun env sw ->
+  let clock = Eio.Stdenv.mono_clock env in
+  let ended = ref false and cancelled_while_open = ref None in
+  let port, _ =
+    a_fake_postgres env sw
+      ~on_cancel:(fun () -> cancelled_while_open := Some (not !ended))
+      ~on_end:(fun ~terminated:_ -> ended := true)
+      ()
+  in
+  let t = connect env sw (fake port) in
+  Pg.set_timeout t ~timeout:None;
+  Eio.Fiber.first
+    (fun () ->
+      ignore
+        (Pg.execute t "select pg_sleep(60)" ~params:[]
+          : (Pg.Tag.t, Pg.error) result))
+    (fun () -> Eio.Time.Mono.sleep_span clock Mtime.Span.(200 * ms));
+  Alcotest.(check bool) "closed" true (Pg.closed t);
+  Alcotest.(check (option bool))
+    "the cancel came while the session was open" (Some true)
+    !cancelled_while_open
+
+(* While that cancel is on its way the session stays open, but the
+   connection takes nothing more: a statement sent then could run at the
+   server, be cancelled in the given-up one's place, and answer [`Lost]
+   where nothing was done. The fake holds the CancelRequest until another
+   fiber has tried a statement. *)
+let nothing_is_sent_while_a_cancel_is_on_its_way () =
+  with_eio @@ fun env sw ->
+  let clock = Eio.Stdenv.mono_clock env in
+  let cancelling, now_cancelling = Eio.Promise.create () in
+  let tried, now_tried = Eio.Promise.create () in
+  let queries = ref [] in
+  let port, _ =
+    a_fake_postgres env sw
+      ~on_query:(fun sql ->
+        queries := sql :: !queries;
+        "")
+      ~on_cancel:(fun () ->
+        Eio.Promise.resolve now_cancelling ();
+        Eio.Promise.await tried)
+      ()
+  in
+  let t = connect env sw (fake port) in
+  Pg.set_timeout t ~timeout:None;
+  let answer = ref None in
+  Eio.Fiber.both
+    (fun () ->
+      Eio.Fiber.first
+        (fun () ->
+          ignore
+            (Pg.execute t "select pg_sleep(60)" ~params:[]
+              : (Pg.Tag.t, Pg.error) result))
+        (fun () -> Eio.Time.Mono.sleep_span clock Mtime.Span.(200 * ms)))
+    (fun () ->
+      Eio.Promise.await cancelling;
+      Eio.Fiber.first
+        (fun () -> answer := Some (Pg.script t "select 1"))
+        (fun () -> Eio.Time.Mono.sleep_span clock Mtime.Span.(200 * ms));
+      Eio.Promise.resolve now_tried ());
+  Alcotest.(check bool)
+    "refused as closed" true
+    (match !answer with
+    | Some (Error (`Connection `Closed)) -> true
+    | Some _ | None -> false);
+  Alcotest.(check (list string)) "and never sent" [] !queries
+
 (* target_session_attrs: read-write skips a standby; standby finds one. *)
 let the_kind_of_host_asked_for () =
   with_eio @@ fun env sw ->
@@ -4817,6 +4889,10 @@ let connection_cases =
       a_raising_row_function_is_cancelled_at_the_server;
     Alcotest.test_case "54.2.8 a cancel request left unanswered is given up"
       `Quick a_cancel_request_left_unanswered_is_given_up;
+    Alcotest.test_case "54.2.8 a cancel is sent before the connection closes"
+      `Quick a_cancel_is_sent_before_the_connection_closes;
+    Alcotest.test_case "54.2.8 nothing is sent while a cancel is on its way"
+      `Quick nothing_is_sent_while_a_cancel_is_on_its_way;
     Alcotest.test_case "a reset keeps its parameters" `Quick
       a_reset_keeps_its_parameters;
     Alcotest.test_case "a silent server times out" `Quick
