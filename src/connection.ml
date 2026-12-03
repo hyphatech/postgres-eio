@@ -1189,20 +1189,24 @@ let cancel t = send_cancel t ~within:t.timeout
 
 (* The answer queue *)
 
-(* What was sent is lost for [e]; what was only queued was never sent. *)
-let break t e =
+(* What was sent is lost for [e]; what was only queued was never sent.
+   The connection takes nothing more, and the link is handed back with its
+   socket still open. *)
+let detach t e =
   match t.link with
-  | None -> ()
+  | None -> None
   | Some link ->
       t.link <- None;
-      close_quietly link.socket;
       Buffer.reset link.out;
       let lose q e =
         Queue.iter (fun r -> r.lost e) q;
         Queue.clear q
       in
       lose link.sent e;
-      lose link.unsent Closed
+      lose link.unsent Closed;
+      Some link
+
+let break t e = Option.iter (fun link -> close_quietly link.socket) (detach t e)
 
 (* A cancel request is a connect, perhaps a TLS handshake, and one small
    message on a server that answers within milliseconds; 5 s is far past
@@ -1223,12 +1227,19 @@ let cancel_given_up t =
 
 (* 54.2.8: a timeout, a cancellation or a raise from the caller's callback
    leaves the statement running at the server, which would run it to its
-   end for nobody, so it is cancelled there as the connection closes,
-   shielded, since a cancelled caller is one it is sent for. *)
+   end for nobody, so it is cancelled there, shielded, since a cancelled
+   caller is one it is sent for. The connection takes nothing more before
+   the cancel goes, so the cancel can stop no statement sent after; its
+   socket closes only after, since a pooling proxy drops a cancel for a
+   client already gone. *)
 let stop t e =
-  break t e;
-  Eio.Cancel.protect (fun () ->
-      ignore (cancel_given_up t : (unit, error) result))
+  let link = detach t e in
+  Fun.protect
+    ~finally:(fun () ->
+      Option.iter (fun link -> close_quietly link.socket) link)
+    (fun () ->
+      Eio.Cancel.protect (fun () ->
+          ignore (cancel_given_up t : (unit, error) result)))
 
 (* Closing, or an exception from the caller's callback, leaves what was
    sent with no answer anybody reads. *)

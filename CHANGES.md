@@ -1,5 +1,13 @@
 # Changes
 
+## 0.5.5 (2026-12-03)
+
+- A statement given up on, by a timeout, a cancellation or a raise from the
+  caller's callback, is cancelled at the server before the connection's
+  socket closes, not after: a pooling proxy can drop a cancel that arrives
+  after the client has disconnected. The connection takes no other
+  statement meanwhile.
+
 ## 0.5.4 (2026-12-03)
 
 - A connection that fails while it is being opened keeps the backtrace of

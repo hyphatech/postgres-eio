@@ -10,7 +10,7 @@ change updates the page that describes it, not the README.
 ## Commands
 
 ```sh
-make setup   # once: the switch hypha-postgres-eio, all dependencies
+make setup   # once: the switch postgres-eio, all dependencies
 make test    # starts the test Postgres in Podman, runs every test
 make lint    # formatting, odoc, the release build, and Hypha's rules by litany
 make fmt     # format in place
