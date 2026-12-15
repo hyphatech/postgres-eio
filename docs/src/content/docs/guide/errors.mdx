@@ -19,14 +19,20 @@ pool's and your own in one result:
 | | |
 |---|---|
 | `` `Server e `` | the server refused, and said why (`Server_error`) |
-| `` `Refused m `` | the driver refused: an unsafe sign-in, an untrusted certificate, a value it cannot send |
-| `` `Lost m `` | sent, and no answer came back -- a timeout, a broken socket; the statement may have run, so it is not run again blindly |
-| `` `Unsent m `` | connecting failed before anything was sent; connecting again is safe |
+| `` `Refused m `` | the driver refused: an unsafe sign-in, a value it cannot send |
+| `` `Lost (reason, m) `` | sent, and no answer came back -- a timeout, a broken socket; the statement may have run, so it is not run again blindly |
+| `` `Unsent (reason, m) `` | connecting failed before anything was sent; connecting again is safe |
 | `` `Connection `Closed `` | the connection was closed before the statement was sent |
 
 Each one says what to do next, so a program matches the ones it handles:
 
 <Code code={addCustomer} lang="ocaml" />
+
+A connection's failure carries a reason to match on beside its words:
+`` `Address ``, `` `Lookup ``, `` `Connect ``, `` `Certificate `` (not trusted, or not for
+this host), `` `Tls ``, `` `Timeout ``, `` `Closed `` or `` `Unreadable `` (bytes that break the
+protocol). Every library of Hypha Stack uses the same type, so a
+statement's failure and an HTTP call's join in one result.
 
 `error_to_string` prints any of them as a sentence safe to log.
 
