@@ -26,19 +26,16 @@ type t
 
 type reason =
   [ `Address  (** nowhere to call: an address or a URL that names no host *)
-  | `Request  (** what was to be sent cannot be written *)
   | `Lookup  (** the host's name has no address *)
   | `Connect  (** no address of it took a connection *)
   | `Certificate  (** its certificate is not trusted, or not for it *)
   | `Tls  (** any other failure of TLS *)
   | `Timeout  (** a limit on the wait passed *)
   | `Closed  (** the connection ended or failed *)
-  | `Unreadable  (** what came back is not what the protocol says *)
-  | `Too_large  (** what came back is longer than its limit *) ]
+  | `Unreadable  (** what came back is not what the protocol says *) ]
 (** What went wrong with a connection, for a program to match on: one type in
     every library of Hypha Stack, written out in each, so that a statement's
-    failure and a call's join in one result. This driver answers no [`Request]
-    and no [`Too_large].
+    failure and a call's join in one result.
 
     @canonical Postgres_eio.reason *)
 

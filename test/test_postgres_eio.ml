@@ -2003,15 +2003,13 @@ let a_connection_not_made_says_why () =
         ( m,
           match reason with
           | `Address -> "address"
-          | `Request -> "request"
           | `Lookup -> "lookup"
           | `Connect -> "connect"
           | `Certificate -> "certificate"
           | `Tls -> "tls"
           | `Timeout -> "timeout"
           | `Closed -> "closed"
-          | `Unreadable -> "unreadable"
-          | `Too_large -> "too large" )
+          | `Unreadable -> "unreadable" )
     | Error e -> Alcotest.failf "not unsent: %s" (Pg.error_to_string e)
     | Ok _ -> Alcotest.fail "connected"
   in
