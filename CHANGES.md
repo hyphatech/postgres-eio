@@ -1,5 +1,11 @@
 # Changes
 
+## 0.7.0 (2026-12-15)
+
+- `Postgres_eio.reason` is the ways a connection fails and nothing else: `` `Request ``
+  and `` `Too_large `` are gone from it, which no statement ever answered. A
+  match that named them drops the two cases.
+
 ## 0.6.0 (2026-12-15)
 
 - `` `Lost `` and `` `Unsent `` carry a reason beside their words, `` `Lost
