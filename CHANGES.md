@@ -1,5 +1,14 @@
 # Changes
 
+## 0.6.0 (2026-12-15)
+
+- `` `Lost `` and `` `Unsent `` carry a reason beside their words, `` `Lost
+  (`Timeout, m) ``, where they carried the words alone: `Postgres_eio.reason`
+  says whether a name had no address, nothing took the connection, the
+  certificate was not trusted, TLS failed, a limit passed, the socket
+  closed or the server broke the protocol. Every library of Hypha Stack
+  carries the same type.
+
 ## 0.5.5 (2026-12-03)
 
 - A statement given up on, by a timeout, a cancellation or a raise from the

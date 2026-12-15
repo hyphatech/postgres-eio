@@ -24,14 +24,31 @@ type t
 
     @canonical Postgres_eio.t *)
 
+type reason =
+  [ `Address  (** nowhere to call: an address or a URL that names no host *)
+  | `Request  (** what was to be sent cannot be written *)
+  | `Lookup  (** the host's name has no address *)
+  | `Connect  (** no address of it took a connection *)
+  | `Certificate  (** its certificate is not trusted, or not for it *)
+  | `Tls  (** any other failure of TLS *)
+  | `Timeout  (** a limit on the wait passed *)
+  | `Closed  (** the connection ended or failed *)
+  | `Unreadable  (** what came back is not what the protocol says *)
+  | `Too_large  (** what came back is longer than its limit *) ]
+(** What went wrong with a connection, for a program to match on: one type in
+    every library of Hypha Stack, written out in each, so that a statement's
+    failure and a call's join in one result. This driver answers no [`Request]
+    and no [`Too_large].
+
+    @canonical Postgres_eio.reason *)
+
 type error =
   [ `Server of Server_error.t  (** the server refused, and said why *)
   | `Refused of string
     (** refused by the driver, before anything was sent or after a statement
-        that was not what was asked (a COPY to {!query}): an unsafe sign-in, an
-        untrusted certificate, a value it cannot send, a setting the decoders
-        cannot read by *)
-  | `Lost of string
+        that was not what was asked (a COPY to {!query}): an unsafe sign-in, a
+        value it cannot send, a setting the decoders cannot read by *)
+  | `Lost of reason * string
     (** sent, and no answer came back -- the timeout passed, the socket or TLS
         failed, the server broke the protocol or closed the connection -- and
         the connection is closed. What the statement did is unknown: a write may
@@ -39,17 +56,18 @@ type error =
         cancellation the running statement is first cancelled at the server, as
         {!cancel} does, the request given 5 s or the timeout, whichever is
         shorter. *)
-  | `Unsent of string
+  | `Unsent of reason * string
     (** connecting failed -- no address answered, the socket or TLS failed, the
-        server broke the protocol -- before any statement went out, so nothing
-        was done and connecting again is safe *)
+        certificate is not trusted, the server broke the protocol -- before any
+        statement went out, so nothing was done and connecting again is safe *)
   | `Connection of
     [ `Closed
       (** the connection was closed, by {!close} or a failure, before this was
           sent, so nothing was sent *) ] ]
-(** Why an exchange failed: a polymorphic variant, so a connection's failures
-    join a pool's and the caller's own in one result. Every function that fails
-    answers [[> error]].
+(** Why an exchange failed, [`Lost] and [`Unsent] with their reason and words
+    for a log: a polymorphic variant, so a connection's failures join a pool's
+    and the caller's own in one result. Every function that fails answers
+    [[> error]].
 
     @canonical Postgres_eio.error *)
 

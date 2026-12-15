@@ -1536,7 +1536,7 @@ let a_slow_lookup_is_given_up () =
         (lookup (fun () -> Eio.Time.Mono.sleep_span clock Mtime.Span.(3 * s)))
       ~mono_clock:clock c
   with
-  | Error (`Unsent _) ->
+  | Error (`Unsent (`Timeout, _)) ->
       Alcotest.(check string)
         "given up at connect_timeout" "200ms"
         (Format.asprintf "%a" Mtime.Span.pp
@@ -1571,7 +1571,7 @@ let a_resolvers_lookup_is_given_up () =
   in
   Postgres_eio.Resolver.close resolver;
   match answer with
-  | Error (`Unsent _) ->
+  | Error (`Unsent (`Timeout, _)) ->
       Alcotest.(check string)
         "given up at connect_timeout" "200ms"
         (Format.asprintf "%a" Mtime.Span.pp
@@ -1722,7 +1722,7 @@ let verify_full_refuses_an_untrusted_certificate () =
     connect_with env sw
       (set (base ()) [ ("sslmode", "verify-full"); ("sslrootcert", "") ])
   with
-  | Error (`Unsent _) -> ()
+  | Error (`Unsent (`Certificate, _)) -> ()
   | Error e ->
       Alcotest.failf "refused, but not in the handshake: %s"
         (Pg.error_to_string e)
@@ -1994,6 +1994,60 @@ let a_reset_keeps_its_parameters () =
     (one t "show statement_timeout" []);
   Pg.close t
 
+(* A connection that could not be made says why, so a program tells a wrong
+   name from a server that is down. *)
+let a_connection_not_made_says_why () =
+  with_eio @@ fun env sw ->
+  let reason = function
+    | Error (`Unsent (reason, m)) ->
+        ( m,
+          match reason with
+          | `Address -> "address"
+          | `Request -> "request"
+          | `Lookup -> "lookup"
+          | `Connect -> "connect"
+          | `Certificate -> "certificate"
+          | `Tls -> "tls"
+          | `Timeout -> "timeout"
+          | `Closed -> "closed"
+          | `Unreadable -> "unreadable"
+          | `Too_large -> "too large" )
+    | Error e -> Alcotest.failf "not unsent: %s" (Pg.error_to_string e)
+    | Ok _ -> Alcotest.fail "connected"
+  in
+  let is expected answer =
+    let m, got = reason answer in
+    Alcotest.(check string) m expected got
+  in
+  let faked answer =
+    let port, _, _ = a_fake_server env sw ~answer:(Some answer) in
+    at ~port "127.0.0.1" (plain ())
+  in
+  is "unreadable" (connect_with env sw (faked "HTTP/1.1 400 Bad Request"));
+  (* Taken up, then a fatal handshake_failure alert (RFC 8446 §6). *)
+  is "tls"
+    (connect_with env sw
+       (set (faked "S\x15\x03\x03\x00\x02\x02\x28") [ ("sslmode", "require") ]));
+  let port =
+    Eio.Switch.run @@ fun sw ->
+    let listener =
+      Eio.Net.listen ~sw ~backlog:1 (Eio.Stdenv.net env)
+        (`Tcp (Eio.Net.Ipaddr.V4.loopback, 0))
+    in
+    match Eio.Net.listening_addr listener with `Tcp (_, p) -> p | `Unix _ -> 0
+  in
+  is "connect" (connect_with env sw (at ~port "127.0.0.1" (plain ())));
+  is "lookup"
+    (Pg.connect ~sw
+       ~net:
+         (lookup (fun () ->
+              raise
+                (Eio.Net.err
+                   (Address_lookup_failed Eio.Net.Getaddrinfo_error.NONAME))))
+       ~mono_clock:(Eio.Stdenv.mono_clock env)
+       (conninfo
+          [ ("host", "db.example"); ("user", "app"); ("sslmode", "disable") ]))
+
 let a_silent_server_times_out () =
   with_eio @@ fun env sw ->
   let port, _, _ = a_fake_server env sw ~answer:None in
@@ -2005,7 +2059,7 @@ let a_silent_server_times_out () =
        env sw
        (at ~port "127.0.0.1" (plain ()))
    with
-  | Error (`Unsent m) when contains m "timeout" -> ()
+  | Error (`Unsent (`Timeout, _)) -> ()
   | Error e -> Alcotest.failf "not a timeout: %s" (Pg.error_to_string e)
   | Ok _ -> Alcotest.fail "connected to nothing");
   let took = since clock started in
@@ -2024,7 +2078,7 @@ let timed_out_after env sw ?timeout connect_timeout =
           ~some:(Conninfo.with_connect_timeout c)
           connect_timeout)
    with
-  | Error (`Unsent m) when contains m "timeout" -> ()
+  | Error (`Unsent (`Timeout, _)) -> ()
   | Error e -> Alcotest.failf "not a timeout: %s" (Pg.error_to_string e)
   | Ok _ -> Alcotest.fail "connected to nothing");
   since clock started
@@ -2056,7 +2110,7 @@ let a_read_past_the_timeout () =
   Alcotest.(check bool)
     "a timeout" true
     (match Pg.execute t "select pg_sleep(2)" ~params:[] with
-    | Error (`Lost m) when contains m "timeout" -> true
+    | Error (`Lost (`Timeout, _)) -> true
     | _ -> false);
   Alcotest.(check bool)
     "and the connection closed, out of step" true (Pg.closed t);
@@ -2130,7 +2184,7 @@ let a_timed_out_statement_is_cancelled_at_the_server () =
   let t = connect ~timeout:Mtime.Span.(500 * ms) env sw (plain ()) in
   let pid = one t "select pg_backend_pid()::text" [] in
   (match Pg.execute t "select pg_sleep(60)" ~params:[] with
-  | Error (`Lost m) when contains m "timeout" -> ()
+  | Error (`Lost (`Timeout, _)) -> ()
   | Ok _ -> Alcotest.fail "no timeout"
   | Error e -> Alcotest.fail (Pg.error_to_string e));
   Alcotest.(check bool) "closed" true (Pg.closed t);
@@ -2795,7 +2849,7 @@ let scram_needs_the_servers_proof () =
       (set (fake (a_scram_server env sw ~after_proof)) [ ("password", "p") ])
   in
   (match connect_after "" with
-  | Error (`Unsent m) ->
+  | Error (`Unsent (`Unreadable, m)) ->
       Alcotest.(check bool)
         ("AuthenticationOk without the proof: " ^ m)
         true
@@ -4207,7 +4261,7 @@ let a_slow_row_function_is_not_timed () =
   | Ok _ -> Alcotest.fail "rows lost"
   | Error e -> Alcotest.failf "%s" (Pg.error_to_string e));
   (match Pg.execute t "select pg_sleep(1)" ~params:[] with
-  | Error (`Lost m) when contains m "timeout" -> ()
+  | Error (`Lost (`Timeout, _)) -> ()
   | _ -> Alcotest.fail "a server slower than the timeout was waited for");
   Alcotest.(check bool) "and that closed it" true (Pg.closed t)
 
@@ -4895,6 +4949,8 @@ let connection_cases =
       `Quick nothing_is_sent_while_a_cancel_is_on_its_way;
     Alcotest.test_case "a reset keeps its parameters" `Quick
       a_reset_keeps_its_parameters;
+    Alcotest.test_case "a connection not made says why" `Quick
+      a_connection_not_made_says_why;
     Alcotest.test_case "a silent server times out" `Quick
       a_silent_server_times_out;
     Alcotest.test_case "connect_timeout bounds an attempt" `Quick
@@ -5584,7 +5640,7 @@ let a_timeout_in_another_domain () =
   elsewhere env (fun () ->
       borrow p (fun t ->
           match Pg.execute t "select pg_sleep(2)" ~params:[] with
-          | Error (`Lost m) when contains m "timeout" -> ()
+          | Error (`Lost (`Timeout, _)) -> ()
           | Ok _ -> Alcotest.fail "no timeout"
           | Error e -> Alcotest.fail (Pg.error_to_string e));
       Alcotest.(check string)
@@ -5739,7 +5795,7 @@ let a_connection_used_in_another_domain () =
   let t = connect ~timeout:Mtime.Span.(500 * ms) env sw (plain ()) in
   elsewhere env (fun () ->
       (match Pg.execute t "select pg_sleep(2)" ~params:[] with
-      | Error (`Lost m) when contains m "timeout" -> ()
+      | Error (`Lost (`Timeout, _)) -> ()
       | Ok _ -> Alcotest.fail "no timeout"
       | Error e -> Alcotest.fail (Pg.error_to_string e));
       ok_pg (Pg.revive t);

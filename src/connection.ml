@@ -13,16 +13,28 @@ let src =
 
 module Log = (val Logs.src_log src : Logs.LOG)
 
+type reason =
+  [ `Address
+  | `Request
+  | `Lookup
+  | `Connect
+  | `Certificate
+  | `Tls
+  | `Timeout
+  | `Closed
+  | `Unreadable
+  | `Too_large ]
+
 type error =
   [ `Server of Server_error.t
   | `Refused of string
-  | `Lost of string
-  | `Unsent of string
+  | `Lost of reason * string
+  | `Unsent of reason * string
   | `Connection of [ `Closed ] ]
 
 let error_to_string : [< error ] -> string = function
   | `Server e -> Server_error.to_string e
-  | `Refused m | `Lost m | `Unsent m -> m
+  | `Refused m | `Lost (_, m) | `Unsent (_, m) -> m
   | `Connection `Closed -> "the connection is closed, and nothing was sent"
 
 (* What failed, as the driver acts on it: a timeout cancels the statement
@@ -32,24 +44,25 @@ type failure =
   | Server of Server_error.t
   | Refused of string
   | Timeout
-  | Broken of string  (** the socket or TLS failed, or the peer closed it *)
+  | Broken of reason * string
+      (** the socket or TLS failed, or the peer closed it *)
   | Protocol of string
   | Closed  (** the connection was closed before this was sent *)
 
 let error_of_failure = function
   | Server e -> `Server e
   | Refused m -> `Refused m
-  | Timeout -> `Lost "the server did not answer within the timeout"
-  | Broken m -> `Lost m
-  | Protocol m -> `Lost ("the server broke the protocol: " ^ m)
+  | Timeout -> `Lost (`Timeout, "the server did not answer within the timeout")
+  | Broken (reason, m) -> `Lost (reason, m)
+  | Protocol m -> `Lost (`Unreadable, "the server broke the protocol: " ^ m)
   | Closed -> `Connection `Closed
 
 (* Connecting does no work a caller asked for, so a connection that failed
    to come up did nothing, and connecting again is safe. *)
 let connect_error_of_failure = function
-  | Timeout -> `Unsent "no server answered within the timeout"
-  | Broken m -> `Unsent m
-  | Protocol m -> `Unsent ("the server broke the protocol: " ^ m)
+  | Timeout -> `Unsent (`Timeout, "no server answered within the timeout")
+  | Broken (reason, m) -> `Unsent (reason, m)
+  | Protocol m -> `Unsent (`Unreadable, "the server broke the protocol: " ^ m)
   | (Server _ | Refused _ | Closed) as f -> error_of_failure f
 
 let failure_to_string f = error_to_string (error_of_failure f)
@@ -208,15 +221,17 @@ let bounded ~clock timeout f =
   | v -> v
   | exception Eio.Time.Timeout -> fail Timeout
 
-let guard f =
+(* [reason] is what a socket that fails or ends under [f] means there. *)
+let guard ?(reason = `Closed) f =
   match f () with
   | v -> v
-  | exception End_of_file -> fail (Broken "the server closed the connection")
-  | exception (Eio.Io _ as ex) -> fail (Broken (Printexc.to_string ex))
-  | exception (Tls_eio.Tls_alert _ as ex) ->
-      fail (Broken (Printexc.to_string ex))
-  | exception (Tls_eio.Tls_failure _ as ex) ->
-      fail (Broken (Printexc.to_string ex))
+  | exception End_of_file ->
+      fail (Broken (reason, "the server closed the connection"))
+  | exception (Eio.Io _ as ex) -> fail (Broken (reason, Printexc.to_string ex))
+  | exception (Tls_eio.Tls_failure (`Error (`AuthenticationFailure _)) as ex) ->
+      fail (Broken (`Certificate, Printexc.to_string ex))
+  | exception ((Tls_eio.Tls_alert _ | Tls_eio.Tls_failure _) as ex) ->
+      fail (Broken (`Tls, Printexc.to_string ex))
 
 let encode m = match P.encode m with Ok s -> s | Error e -> fail (Refused e)
 let now t = Eio.Time.Mono.now t.clock
@@ -460,7 +475,10 @@ let handshake config (endpoint : C.endpoint) socket ~direct =
     | C.Tcp h -> identity endpoint.ssl_mode h
     | C.Unix_socket _ -> (None, None)
   in
-  let flow = guard (fun () -> Tls_eio.client_of_flow config ?host ?ip socket) in
+  let flow =
+    guard ~reason:`Tls (fun () ->
+        Tls_eio.client_of_flow config ?host ?ip socket)
+  in
   let epoch = Tls_eio.epoch flow in
   (match epoch with
   | Ok (e : Tls.Core.epoch_data)
@@ -801,8 +819,9 @@ let addresses t (endpoint : C.endpoint) =
       [ `Tcp (Eio.Net.Ipaddr.of_raw raw, endpoint.port) ]
   | C.Tcp host, None -> (
       match lookup t host ~port:endpoint.port with
-      | Error m -> fail (Broken m)
-      | Ok [] -> fail (Broken (Printf.sprintf "no address for %s" host))
+      | Error m -> fail (Broken (`Lookup, m))
+      | Ok [] ->
+          fail (Broken (`Lookup, Printf.sprintf "no address for %s" host))
       | Ok addresses -> addresses)
 
 let close_quietly (socket : socket) =
@@ -819,7 +838,10 @@ let keep_alive (socket : socket) =
         Eio_unix.Fd.use_exn "keepalive" fd (fun fd ->
             Unix.setsockopt fd Unix.SO_KEEPALIVE true)
       with Unix.Unix_error (e, _, _) ->
-        fail (Broken ("TCP keepalive cannot be set: " ^ Unix.error_message e)))
+        fail
+          (Broken
+             (`Connect, "TCP keepalive cannot be set: " ^ Unix.error_message e))
+      )
 
 (* Not [Eio.Net.connect], which attaches the socket to the switch before
    connecting and leaks a descriptor per refused address until the switch
@@ -854,7 +876,10 @@ let connect_socket ~sw address =
           raise (as_eio ex))
 
 let open_socket t address =
-  let socket = (guard (fun () -> connect_socket ~sw:t.sw address) :> socket) in
+  let socket =
+    (guard ~reason:`Connect (fun () -> connect_socket ~sw:t.sw address)
+      :> socket)
+  in
   (match address with
   | `Tcp _ when t.conninfo.keepalives -> (
       try keep_alive socket
@@ -1083,7 +1108,9 @@ let establish t =
             (if link.secure then " over TLS" else ""));
       link
   | Error last ->
-      fail (Option.value last ~default:(Broken "no address to connect to"))
+      fail
+        (Option.value last
+           ~default:(Broken (`Address, "no address to connect to")))
 
 let open_connection ~sw ~net ~clock ~resolver ~parameters ~timeout
     ~statement_cache ~heard conninfo =
@@ -1243,7 +1270,7 @@ let stop t e =
 
 (* Closing, or an exception from the caller's callback, leaves what was
    sent with no answer anybody reads. *)
-let unread = Broken "the connection was closed with the answer unread"
+let unread = Broken (`Closed, "the connection was closed with the answer unread")
 
 let run t f =
   let answer =
